@@ -8,6 +8,7 @@
     @Scripts.Render("~/bundles/modernizr")
 </head>
 <body>
+    @{ var allowed = ViewBag.AllowedMenus as List<string> ?? new List<string>(); }
     <div class="navbar navbar-inverse navbar-fixed-top">
         <div class="container-full">
             <div class="navbar-header">
@@ -25,52 +26,72 @@
                 @if (Request.IsAuthenticated && Session["UserInfo"] != null && ViewBag.HideMenu != true)
                 {
                     <ul class="nav navbar-nav">
-                        <li>@Html.ActionLink("Orders", "Index", "Audits")</li>
-                        <li style="display:none">@Html.ActionLink("Loading", "Create", "Audits")</li>
-                        <li style="display:none">@Html.ActionLink("Bulk Loading", "UploadOrders", "Audits")</li>
-                        <li class="dropdown">
-                            <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">Reports <span class="caret"></span></a>
-                            <ul class="dropdown-menu">
-                                <li>@Html.ActionLink("EOD", "EOD", "Audits")</li>
-                                <li>@Html.ActionLink("Production", "ProductionReport", "Audits")</li>
-                                <li>@Html.ActionLink("Production Metrics", "ProductionMetrics", "Audits")</li>
-                                <li>@Html.ActionLink("Completed Orders", "OrderCompleted", "Audits")</li>
-                                <li>@Html.ActionLink("User Report", "UserReport", "Audits")</li>
-                                <li>@Html.ActionLink("Hourly Count Report", "HourTasks", "Audits")</li>
-                                <li>@Html.ActionLink("Active Users", "ShowActiveUsers", "Home")</li>
-                                <li>@Html.ActionLink("Work Time Tracker", "WorkTimeTracker", "Home")</li>
-                                <li>@Html.ActionLink("User Day Production", "UserDayProduction", "Audits", new { showUserAndDate = true }, null)</li>
-                                <li>@Html.ActionLink("Pending Orders", "PendingOrdersReport", "Audits")</li>
-                                <li>@Html.ActionLink("Login Logout", "AttendanceReport", "Audits")</li>
-                                <li>@Html.ActionLink("Shift Allowance", "ShiftAllowanceReport", "Audits")</li>
-                            </ul>
-                        </li>
-                        <li class="dropdown">
-                            <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">Live Status <span class="caret"></span></a>
-                            <ul class="dropdown-menu">
-                                <li>@Html.ActionLink("Hold Orders", "HoldOrders", "Audits")</li>
-                                <li>@Html.ActionLink("Rejected Orders", "RejectedOrders", "Audits")</li>
-                                <li>@Html.ActionLink("Task wise Pending", "TaskWisePending", "Audits")</li>
-                                <li>@Html.ActionLink("Rush Orders", "RushOrders", "Audits")</li>
-                            </ul>
-                        </li>
-                        <li class="dropdown">
-                            <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">Masters <span class="caret"></span></a>
-                            <ul class="dropdown-menu">
-                                <li>@Html.ActionLink("Product Types", "Index", "AuditRequestTypes")</li>
-                                <li>@Html.ActionLink("Request By", "Index", "AuditSenders")</li>
-                                <li>@Html.ActionLink("Reject Reasons", "Index", "AuditRejectReasons")</li>
-                                <li>@Html.ActionLink("Hold Reasons", "Index", "AuditHoldReasons")</li>
-                                <li>@Html.ActionLink("Error Categories", "Index", "AuditErrorCategories")</li>
-                                <li>@Html.ActionLink("Errors", "Index", "AuditErrorTypes")</li>
-                                <li>@Html.ActionLink("Checks", "Index", "AuditChecks")</li>
-                            </ul>
-                        </li>
-                        <li>@Html.ActionLink("Assign", "OrderAssignment", "Audits")</li>
-                        <li class="dropdown">
-                            @Html.ActionLink("Search", "SearchOrder", "Audits")
-                        </li>
-
+                        @if (allowed.Contains("Orders"))
+                        {
+                            <li>@Html.ActionLink("Orders", "Index", "Audits")</li>
+                        }
+                        @if (allowed.Contains("Loading"))
+                        {
+                            <li style="display:none">@Html.ActionLink("Loading", "Create", "Audits")</li>
+                            <li style="display:none">@Html.ActionLink("Bulk Loading", "UploadOrders", "Audits")</li>
+                        }
+                        @if (allowed.Contains("Reports"))
+                        {
+                            <li class="dropdown">
+                                <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">Reports <span class="caret"></span></a>
+                                <ul class="dropdown-menu">
+                                    <li>@Html.ActionLink("EOD", "EOD", "Audits")</li>
+                                    <li>@Html.ActionLink("Production", "ProductionReport", "Audits")</li>
+                                    <li>@Html.ActionLink("Production Metrics", "ProductionMetrics", "Audits")</li>
+                                    <li>@Html.ActionLink("Completed Orders", "OrderCompleted", "Audits")</li>
+                                    <li>@Html.ActionLink("User Report", "UserReport", "Audits")</li>
+                                    <li>@Html.ActionLink("Hourly Count Report", "HourTasks", "Audits")</li>
+                                    <li>@Html.ActionLink("Active Users", "ShowActiveUsers", "Home")</li>
+                                    <li>@Html.ActionLink("Work Time Tracker", "WorkTimeTracker", "Home")</li>
+                                    <li>@Html.ActionLink("User Day Production", "UserDayProduction", "Audits", new { showUserAndDate = true }, null)</li>
+                                    <li>@Html.ActionLink("Pending Orders", "PendingOrdersReport", "Audits")</li>
+                                    <li>@Html.ActionLink("Login Logout", "AttendanceReport", "Audits")</li>
+                                    <li>@Html.ActionLink("Shift Allowance", "ShiftAllowanceReport", "Audits")</li>
+                                </ul>
+                            </li>
+                        }
+                        @if (allowed.Contains("LiveStatus"))
+                        {
+                            <li class="dropdown">
+                                <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">Live Status <span class="caret"></span></a>
+                                <ul class="dropdown-menu">
+                                    <li>@Html.ActionLink("Hold Orders", "HoldOrders", "Audits")</li>
+                                    <li>@Html.ActionLink("Rejected Orders", "RejectedOrders", "Audits")</li>
+                                    <li>@Html.ActionLink("Task wise Pending", "TaskWisePending", "Audits")</li>
+                                    <li>@Html.ActionLink("Rush Orders", "RushOrders", "Audits")</li>
+                                </ul>
+                            </li>
+                        }
+                        @if (allowed.Contains("Masters"))
+                        {
+                            <li class="dropdown">
+                                <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">Masters <span class="caret"></span></a>
+                                <ul class="dropdown-menu">
+                                    <li>@Html.ActionLink("Product Types", "Index", "AuditRequestTypes")</li>
+                                    <li>@Html.ActionLink("Request By", "Index", "AuditSenders")</li>
+                                    <li>@Html.ActionLink("Reject Reasons", "Index", "AuditRejectReasons")</li>
+                                    <li>@Html.ActionLink("Hold Reasons", "Index", "AuditHoldReasons")</li>
+                                    <li>@Html.ActionLink("Error Categories", "Index", "AuditErrorCategories")</li>
+                                    <li>@Html.ActionLink("Errors", "Index", "AuditErrorTypes")</li>
+                                    <li>@Html.ActionLink("Checks", "Index", "AuditChecks")</li>
+                                </ul>
+                            </li>
+                        }
+                        @if (allowed.Contains("OrderAssignment"))
+                        {
+                            <li>@Html.ActionLink("Assign", "OrderAssignment", "Audits")</li>
+                        }
+                        @if (allowed.Contains("Search"))
+                        {
+                            <li class="dropdown">
+                                @Html.ActionLink("Search", "SearchOrder", "Audits")
+                            </li>
+                        }
                     </ul>
                     @Html.Partial("_LoginPartial")
                     @Html.Action("BreakWidget", "Home")

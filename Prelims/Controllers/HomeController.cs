@@ -11,7 +11,7 @@ using Prelims.Models.Reports;
 namespace Prelims.Controllers
 {
     [Authorize(Roles ="Admin")]
-    public class HomeController : Controller
+    public class HomeController : BaseController
     {
         private FntEntities db = new FntEntities();
 
@@ -363,6 +363,11 @@ namespace Prelims.Controllers
         {
             ViewBag.Message = "Your contact page.";
 
+            return View();
+        }
+
+        public ActionResult Unauthorized()
+        {
             return View();
         }
 

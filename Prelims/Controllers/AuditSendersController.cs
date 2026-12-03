@@ -11,7 +11,7 @@ using Prelims;
 namespace Prelims.Controllers
 {
     [Authorize(Roles = "Admin")]
-    public class AuditSendersController : Controller
+    public class AuditSendersController : BaseController
     {
         private FntEntities db = new FntEntities();
 

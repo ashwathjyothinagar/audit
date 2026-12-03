@@ -10,7 +10,7 @@ using Prelims;
 
 namespace Prelims.Controllers
 {
-    public class AuditChecksController : Controller
+    public class AuditChecksController : BaseController
     {
         private FntEntities db = new FntEntities();
 

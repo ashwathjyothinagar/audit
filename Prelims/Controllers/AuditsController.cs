@@ -28,7 +28,7 @@ using System.Reflection;
 namespace Prelims.Controllers
 {
     [Authorize(Roles = "Admin")]
-    public partial class AuditsController : Controller
+    public partial class AuditsController : BaseController
     {
         private FntEntities db = new FntEntities();
 
