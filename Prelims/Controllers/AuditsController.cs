@@ -1805,21 +1805,9 @@ namespace Prelims.Controllers
                     string idsStr = string.Join(",", chunk);
                     string sql = $@"
                         SELECT t.Id, t.OrderNo, t.TitleOrderProductSubTypeId, st.Name AS SubTypeName,
-                               COALESCE(NULLIF(t.SearchingDoneBy, ''), uSearch.USERNAME, uSearch.FULLNAME) AS SearchingDoneBy,
-                               COALESCE(NULLIF(t.ExaminingDoneBy, ''), uExam.USERNAME, uExam.FULLNAME) AS ExaminingDoneBy,
-                               COALESCE(NULLIF(t.StarterCodeDoneBy, ''), uStart.USERNAME, uStart.FULLNAME) AS StarterCodeDoneBy,
-                               COALESCE(NULLIF(t.AuditDoneBy, ''), uAudit.USERNAME, uAudit.FULLNAME) AS AuditDoneBy,
-                               COALESCE(NULLIF(t.TypingDoneBy, ''), uType.USERNAME, uType.FULLNAME) AS TypingDoneBy,
-                               COALESCE(NULLIF(t.ProofingDoneBy, ''), uProof.USERNAME, uProof.FULLNAME) AS ProofingDoneBy,
-                               t.ExaminingStartTime, t.ExaminingEndTime, t.ExaminingTimeTaken, t.MoreThanCodeValue
+                               t.MoreThanCodeValue
                         FROM TitleOrders t
                         LEFT JOIN TitleOrderProductSubTypes st ON t.TitleOrderProductSubTypeId = st.Id
-                        LEFT JOIN USERINFO uSearch ON t.SearchingDoneByUserId = uSearch.USERID
-                        LEFT JOIN USERINFO uExam ON t.ExaminingDoneByUserId = uExam.USERID
-                        LEFT JOIN USERINFO uStart ON t.StarterCodeDoneByUserId = uStart.USERID
-                        LEFT JOIN USERINFO uAudit ON t.AuditDoneByUserId = uAudit.USERID
-                        LEFT JOIN USERINFO uType ON t.TypingDoneByUserId = uType.USERID
-                        LEFT JOIN USERINFO uProof ON t.ProofingDoneByUserId = uProof.USERID
                         WHERE t.Id IN ({idsStr})";
                     var results = db.Database.SqlQuery<TitleOrderReportDto>(sql).ToList();
                     foreach (var r in results)
@@ -1836,21 +1824,9 @@ namespace Prelims.Controllers
                     string ordersStr = string.Join(",", chunk);
                     string sql = $@"
                         SELECT t.Id, t.OrderNo, t.TitleOrderProductSubTypeId, st.Name AS SubTypeName,
-                               COALESCE(NULLIF(t.SearchingDoneBy, ''), uSearch.USERNAME, uSearch.FULLNAME) AS SearchingDoneBy,
-                               COALESCE(NULLIF(t.ExaminingDoneBy, ''), uExam.USERNAME, uExam.FULLNAME) AS ExaminingDoneBy,
-                               COALESCE(NULLIF(t.StarterCodeDoneBy, ''), uStart.USERNAME, uStart.FULLNAME) AS StarterCodeDoneBy,
-                               COALESCE(NULLIF(t.AuditDoneBy, ''), uAudit.USERNAME, uAudit.FULLNAME) AS AuditDoneBy,
-                               COALESCE(NULLIF(t.TypingDoneBy, ''), uType.USERNAME, uType.FULLNAME) AS TypingDoneBy,
-                               COALESCE(NULLIF(t.ProofingDoneBy, ''), uProof.USERNAME, uProof.FULLNAME) AS ProofingDoneBy,
-                               t.ExaminingStartTime, t.ExaminingEndTime, t.ExaminingTimeTaken, t.MoreThanCodeValue
+                               t.MoreThanCodeValue
                         FROM TitleOrders t
                         LEFT JOIN TitleOrderProductSubTypes st ON t.TitleOrderProductSubTypeId = st.Id
-                        LEFT JOIN USERINFO uSearch ON t.SearchingDoneByUserId = uSearch.USERID
-                        LEFT JOIN USERINFO uExam ON t.ExaminingDoneByUserId = uExam.USERID
-                        LEFT JOIN USERINFO uStart ON t.StarterCodeDoneByUserId = uStart.USERID
-                        LEFT JOIN USERINFO uAudit ON t.AuditDoneByUserId = uAudit.USERID
-                        LEFT JOIN USERINFO uType ON t.TypingDoneByUserId = uType.USERID
-                        LEFT JOIN USERINFO uProof ON t.ProofingDoneByUserId = uProof.USERID
                         WHERE t.OrderNo IN ({ordersStr})";
                     var results = db.Database.SqlQuery<TitleOrderReportDto>(sql).ToList();
                     foreach (var r in results)
@@ -1925,26 +1901,6 @@ namespace Prelims.Controllers
                 if (Audit.DateCreated.HasValue)
                 {
                     productionViewModel.RecievedDateTime = FormatReportDateTime(Audit.DateCreated);
-                }
-
-                // --- Prelims Tracker Tasks ---
-                if (titleOrder != null)
-                {
-                    productionViewModel.PrelimsSearchingDoneBy = titleOrder.SearchingDoneBy ?? "";
-                    productionViewModel.PrelimsExaminingDoneBy = titleOrder.ExaminingDoneBy ?? "";
-                    productionViewModel.PrelimsStarterCodeDoneBy = titleOrder.StarterCodeDoneBy ?? "";
-                    productionViewModel.PrelimsAuditDoneBy = titleOrder.AuditDoneBy ?? "";
-                    productionViewModel.PrelimsTypingDoneBy = titleOrder.TypingDoneBy ?? "";
-                    productionViewModel.PrelimsProofingDoneBy = titleOrder.ProofingDoneBy ?? "";
-                }
-                else
-                {
-                    productionViewModel.PrelimsSearchingDoneBy = "";
-                    productionViewModel.PrelimsExaminingDoneBy = "";
-                    productionViewModel.PrelimsStarterCodeDoneBy = "";
-                    productionViewModel.PrelimsAuditDoneBy = "";
-                    productionViewModel.PrelimsTypingDoneBy = "";
-                    productionViewModel.PrelimsProofingDoneBy = "";
                 }
 
                 // --- Taxes Task (TaskId = 6) ---
@@ -3948,7 +3904,7 @@ namespace Prelims.Controllers
                 DateTime sDate = startDateTime.Value;
                 DateTime eDate = endDateTime.Value.AddSeconds(59);
 
-                var listUsers = db.USERINFOes.Where(x => x.ISDELETED == 0 || x.ISDELETED == null);
+                var listUsers = GetAuditUsersQuery();
 
                 if (!string.IsNullOrEmpty(location))
                 {
@@ -4078,7 +4034,10 @@ namespace Prelims.Controllers
 
             var allTasks = taskId.HasValue ? db.AuditTasks.Where(x => x.Id == taskId.Value).OrderBy(x => x.SortOrder).ToList() : db.AuditTasks.OrderBy(x => x.SortOrder).ToList();
             var allTypes = db.AuditRequestTypes.ToList();
-            var userIds = location == "ALL" ? db.USERINFOes.Select(x => x.USERID).ToList() : db.USERINFOes.Where(x => x.LOCATION.Equals(location)).Select(x => x.USERID).ToList();
+            var auditUsersQuery = GetAuditUsersQuery();
+            var userIds = location == "ALL"
+                ? auditUsersQuery.Select(x => x.USERID).ToList()
+                : auditUsersQuery.Where(x => x.LOCATION.Equals(location)).Select(x => x.USERID).ToList();
 
             var allTimeEntriesQuerable = db.AuditTimeEntries.Where(y => y.EndTime >= loopDate && y.EndTime <= endDateTime.Value && userIds.Contains(y.UserId));
 
@@ -4256,15 +4215,6 @@ namespace Prelims.Controllers
         public string OrderNo { get; set; }
         public int? TitleOrderProductSubTypeId { get; set; }
         public string SubTypeName { get; set; }
-        public string SearchingDoneBy { get; set; }
-        public string ExaminingDoneBy { get; set; }
-        public string StarterCodeDoneBy { get; set; }
-        public string AuditDoneBy { get; set; }
-        public string TypingDoneBy { get; set; }
-        public string ProofingDoneBy { get; set; }
-        public DateTime? ExaminingStartTime { get; set; }
-        public DateTime? ExaminingEndTime { get; set; }
-        public int? ExaminingTimeTaken { get; set; }
         public int? MoreThanCodeValue { get; set; }
     }
 

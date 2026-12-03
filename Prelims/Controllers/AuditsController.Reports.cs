@@ -18,6 +18,13 @@ namespace Prelims.Controllers
 {
     public partial class AuditsController
     {
+        private IQueryable<USERINFO> GetAuditUsersQuery()
+        {
+            return db.USERINFOes.Where(u => (!u.ISDELETED.HasValue || u.ISDELETED.Value != 1)
+                                         && u.USERNAME != "Admin"
+                                         && u.AuditTimeEntries.Any());
+        }
+
         #region Production Metrics
         [Authorize]
         public ActionResult ProductionMetrics()
@@ -29,7 +36,7 @@ namespace Prelims.Controllers
             }
             SetOfficeFields(userInfo);
             ViewBag.Offices = db.CRNs.Where(x => x.IsVisibleInMainApplication == true).ToList();
-            ViewBag.Locations = db.USERINFOes.Where(x => x.LOCATION != null && x.LOCATION != "").Select(x => x.LOCATION).Distinct().OrderBy(x => x).ToList();
+            ViewBag.Locations = GetAuditUsersQuery().Where(x => x.LOCATION != null && x.LOCATION != "").Select(x => x.LOCATION).Distinct().OrderBy(x => x).ToList();
             ViewBag.IsManager = IsManagerUser(userInfo);
             return View();
         }
@@ -228,8 +235,8 @@ namespace Prelims.Controllers
 
                 if (!string.IsNullOrEmpty(selectedLocation) || userId.HasValue)
                 {
-                    var activeLocUsers = db.USERINFOes
-                        .Where(u => (u.ISDELETED == null || u.ISDELETED == 0) && (u.ISACTIVE == null || u.ISACTIVE == 1));
+                    var activeLocUsers = GetAuditUsersQuery()
+                        .Where(u => u.ISACTIVE == null || u.ISACTIVE == 1);
                     if (!string.IsNullOrEmpty(selectedLocation))
                         activeLocUsers = activeLocUsers.Where(u => u.LOCATION == selectedLocation);
                     if (userId.HasValue)
@@ -243,7 +250,8 @@ namespace Prelims.Controllers
                 else
                 {
                     var loggedInUserIds = db.UserTimeEntries
-                        .Where(x => x.StartTime >= dtStart && x.StartTime < dtEnd)
+                        .Where(x => x.StartTime >= dtStart && x.StartTime < dtEnd
+                                 && db.AuditTimeEntries.Any(a => a.UserId == x.UserId))
                         .Select(x => x.UserId)
                         .Distinct()
                         .ToList();
@@ -253,7 +261,7 @@ namespace Prelims.Controllers
                     }
                 }
 
-                var allUsers = db.USERINFOes
+                var allUsers = GetAuditUsersQuery()
                     .Where(u => candidateUserIds.Contains(u.USERID))
                     .OrderBy(u => u.FIRSTNAME).ThenBy(u => u.LASTNAME).ThenBy(u => u.USERNAME)
                     .ToList();
@@ -416,7 +424,7 @@ namespace Prelims.Controllers
                 ViewBag.ShiftName = "Morning";
             }
 
-            ViewBag.UserInfos = new SelectList(db.USERINFOes.Where(x => !x.ISDELETED.HasValue || x.ISDELETED.Value != 1).OrderBy(x => x.USERNAME).ToList(), "USERID", "USERNAME");
+            ViewBag.UserInfos = new SelectList(GetAuditUsersQuery().OrderBy(x => x.USERNAME).ToList(), "USERID", "USERNAME");
             ViewBag.ShowUserAndDate = showUserAndDate;
 
             return View();
@@ -1023,8 +1031,7 @@ namespace Prelims.Controllers
             DateTime start = startDateTime.Value.Date;
             DateTime end = endDateTime.Value.Date;
 
-            var listUsers = db.USERINFOes
-                .Where(x => (x.ISDELETED == 0 || x.ISDELETED == null) && x.USERNAME != "Admin");
+            var listUsers = GetAuditUsersQuery();
 
             if (!string.IsNullOrEmpty(location))
                 listUsers = listUsers.Where(x => x.LOCATION == location);
@@ -1278,8 +1285,7 @@ namespace Prelims.Controllers
                 DateTime dtStart = startIst.Date;
                 DateTime dtEnd = endIst.Date;
 
-                var usersQuery = db.USERINFOes
-                    .Where(x => (x.ISDELETED == 0 || x.ISDELETED == null) && x.USERNAME != "Admin");
+                var usersQuery = GetAuditUsersQuery();
 
                 if (!string.IsNullOrEmpty(location))
                     usersQuery = usersQuery.Where(x => x.LOCATION == location);
@@ -1437,9 +1443,12 @@ namespace Prelims.Controllers
         #region Attendance Helpers
         public JsonResult GetUsersForAttendance()
         {
+            var auditUserIds = new HashSet<int>(db.AuditTimeEntries.Select(a => a.UserId).Distinct().ToList());
             var allUsers = db.USERINFOes.ToList();
             var users = allUsers
-                .Where(x => x.ISDELETED == 0 || x.ISDELETED == null)
+                .Where(x => (x.ISDELETED == 0 || x.ISDELETED == null)
+                         && x.USERNAME != "Admin"
+                         && auditUserIds.Contains(x.USERID))
                 .OrderBy(x => x.USERNAME)
                 .Select(x => new
                 {
@@ -1456,7 +1465,7 @@ namespace Prelims.Controllers
 
         public JsonResult GetReportingManagers()
         {
-            var managerIds = db.USERINFOes
+            var managerIds = GetAuditUsersQuery()
                 .Where(u => u.ReportingManagerId.HasValue)
                 .Select(u => u.ReportingManagerId.Value)
                 .Distinct()

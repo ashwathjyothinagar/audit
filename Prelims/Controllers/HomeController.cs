@@ -371,13 +371,20 @@ namespace Prelims.Controllers
             return View();
         }
 
+        private IQueryable<USERINFO> GetAuditUsersQuery()
+        {
+            return db.USERINFOes.Where(u => (!u.ISDELETED.HasValue || u.ISDELETED.Value != 1)
+                                         && u.USERNAME != "Admin"
+                                         && u.AuditTimeEntries.Any());
+        }
+
         public ActionResult ShowActiveUsers()
         {
             List<UserStatusReportModel> userStatus = new List<UserStatusReportModel>();
 
             var userTimeEntries = db.UserTimeEntries.Where(x => !x.EndTime.HasValue).ToList();
             var listOfActiveUsers = userTimeEntries.Select(x => x.UserId).ToList();
-            var userInfos = db.USERINFOes.Where(x => listOfActiveUsers.Contains(x.USERID)).ToList();
+            var userInfos = GetAuditUsersQuery().Where(x => listOfActiveUsers.Contains(x.USERID)).ToList();
 
             var inprogressEntries = db.AuditTimeEntries
                 .Include(x => x.Audit)
@@ -502,7 +509,7 @@ namespace Prelims.Controllers
 
             var userTimeEntries = db.UserTimeEntries.Where(x => !x.EndTime.HasValue).ToList();
             var listOfActiveUsers = userTimeEntries.Select(x => x.UserId).ToList();
-            var userInfos = db.USERINFOes.Where(x => listOfActiveUsers.Contains(x.USERID)).ToList();
+            var userInfos = GetAuditUsersQuery().Where(x => listOfActiveUsers.Contains(x.USERID)).ToList();
 
             var inprogressEntries = db.AuditTimeEntries
                 .Include(x => x.Audit)
@@ -710,7 +717,7 @@ namespace Prelims.Controllers
                 int v; int.TryParse(s, out v); return v;
             }).Where(x => x > 0).ToList();
 
-            var users = db.USERINFOes.Where(u => ids.Contains(u.USERID)).ToList();
+            var users = GetAuditUsersQuery().Where(u => ids.Contains(u.USERID)).ToList();
 
             var results = new List<object>();
 
@@ -812,7 +819,7 @@ namespace Prelims.Controllers
                 int v; int.TryParse(s, out v); return v;
             }).Where(x => x > 0).ToList();
 
-            var users = db.USERINFOes.Where(u => ids.Contains(u.USERID)).ToList();
+            var users = GetAuditUsersQuery().Where(u => ids.Contains(u.USERID)).ToList();
 
             Func<double, string> fmtHMS = secs =>
             {
@@ -962,9 +969,7 @@ namespace Prelims.Controllers
         [HttpGet]
         public JsonResult GetUsers()
         {
-            var users = db.USERINFOes
-                .Where(u => !u.ISDELETED.HasValue || u.ISDELETED.Value != 1)
-                .Where(u => u.USERNAME != "Admin")
+            var users = GetAuditUsersQuery()
                 .OrderBy(u => u.USERNAME)
                 .Select(u => new
                 {
@@ -980,7 +985,7 @@ namespace Prelims.Controllers
         [HttpGet]
         public JsonResult GetReportingManagers()
         {
-            var managerIds = db.USERINFOes
+            var managerIds = GetAuditUsersQuery()
                 .Where(u => u.ReportingManagerId.HasValue)
                 .Select(u => u.ReportingManagerId.Value)
                 .Distinct()

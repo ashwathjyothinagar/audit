@@ -30,25 +30,6 @@ namespace Prelims.Models.Reports
         [DisplayName("Recieved Date Time")]
         public string RecievedDateTime { get; set; }
 
-        // --- Prelims Tracker Tasks ---
-        [DisplayName("Searching done by")]
-        public string PrelimsSearchingDoneBy { get; set; }
-
-        [DisplayName("Examining done by")]
-        public string PrelimsExaminingDoneBy { get; set; }
-
-        [DisplayName("Starter Code done by")]
-        public string PrelimsStarterCodeDoneBy { get; set; }
-
-        [DisplayName("Audit done by")]
-        public string PrelimsAuditDoneBy { get; set; }
-
-        [DisplayName("Typing done by")]
-        public string PrelimsTypingDoneBy { get; set; }
-
-        [DisplayName("Proofing done by")]
-        public string PrelimsProofingDoneBy { get; set; }
-
         // --- Taxes Task (TaskId = 6) ---
         [DisplayName("Taxes done by")]
         public string TaxesDoneBy { get; set; }
