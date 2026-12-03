@@ -353,6 +353,7 @@
     <Content Include="Content\Site.css" />
     <Content Include="Content\images\audit-illustration.svg" />
     <Content Include="Content\images\audit-badge.svg" />
+    <Content Include="Content\images\firstfocuslogo.png" />
     <Content Include="Prelims.Context.tt">
       <Generator>TextTemplatingFileGenerator</Generator>
       <DependentUpon>Prelims.edmx</DependentUpon>
