@@ -1928,9 +1928,21 @@ namespace Prelims.Controllers
                     string idsStr = string.Join(",", chunk);
                     string sql = $@"
                         SELECT t.Id, t.OrderNo, t.TitleOrderProductSubTypeId, st.Name AS SubTypeName,
+                               COALESCE(NULLIF(t.SearchingDoneBy, ''), uSearch.USERNAME, uSearch.FULLNAME) AS SearchingDoneBy,
+                               COALESCE(NULLIF(t.ExaminingDoneBy, ''), uExam.USERNAME, uExam.FULLNAME) AS ExaminingDoneBy,
+                               COALESCE(NULLIF(t.StarterCodeDoneBy, ''), uStart.USERNAME, uStart.FULLNAME) AS StarterCodeDoneBy,
+                               COALESCE(NULLIF(t.AuditDoneBy, ''), uAudit.USERNAME, uAudit.FULLNAME) AS AuditDoneBy,
+                               COALESCE(NULLIF(t.TypingDoneBy, ''), uType.USERNAME, uType.FULLNAME) AS TypingDoneBy,
+                               COALESCE(NULLIF(t.ProofingDoneBy, ''), uProof.USERNAME, uProof.FULLNAME) AS ProofingDoneBy,
                                t.MoreThanCodeValue
                         FROM TitleOrders t
                         LEFT JOIN TitleOrderProductSubTypes st ON t.TitleOrderProductSubTypeId = st.Id
+                        LEFT JOIN USERINFO uSearch ON t.SearchingDoneByUserId = uSearch.USERID
+                        LEFT JOIN USERINFO uExam ON t.ExaminingDoneByUserId = uExam.USERID
+                        LEFT JOIN USERINFO uStart ON t.StarterCodeDoneByUserId = uStart.USERID
+                        LEFT JOIN USERINFO uAudit ON t.AuditDoneByUserId = uAudit.USERID
+                        LEFT JOIN USERINFO uType ON t.TypingDoneByUserId = uType.USERID
+                        LEFT JOIN USERINFO uProof ON t.ProofingDoneByUserId = uProof.USERID
                         WHERE t.Id IN ({idsStr})";
                     var results = db.Database.SqlQuery<TitleOrderReportDto>(sql).ToList();
                     foreach (var r in results)
@@ -1947,9 +1959,21 @@ namespace Prelims.Controllers
                     string ordersStr = string.Join(",", chunk);
                     string sql = $@"
                         SELECT t.Id, t.OrderNo, t.TitleOrderProductSubTypeId, st.Name AS SubTypeName,
+                               COALESCE(NULLIF(t.SearchingDoneBy, ''), uSearch.USERNAME, uSearch.FULLNAME) AS SearchingDoneBy,
+                               COALESCE(NULLIF(t.ExaminingDoneBy, ''), uExam.USERNAME, uExam.FULLNAME) AS ExaminingDoneBy,
+                               COALESCE(NULLIF(t.StarterCodeDoneBy, ''), uStart.USERNAME, uStart.FULLNAME) AS StarterCodeDoneBy,
+                               COALESCE(NULLIF(t.AuditDoneBy, ''), uAudit.USERNAME, uAudit.FULLNAME) AS AuditDoneBy,
+                               COALESCE(NULLIF(t.TypingDoneBy, ''), uType.USERNAME, uType.FULLNAME) AS TypingDoneBy,
+                               COALESCE(NULLIF(t.ProofingDoneBy, ''), uProof.USERNAME, uProof.FULLNAME) AS ProofingDoneBy,
                                t.MoreThanCodeValue
                         FROM TitleOrders t
                         LEFT JOIN TitleOrderProductSubTypes st ON t.TitleOrderProductSubTypeId = st.Id
+                        LEFT JOIN USERINFO uSearch ON t.SearchingDoneByUserId = uSearch.USERID
+                        LEFT JOIN USERINFO uExam ON t.ExaminingDoneByUserId = uExam.USERID
+                        LEFT JOIN USERINFO uStart ON t.StarterCodeDoneByUserId = uStart.USERID
+                        LEFT JOIN USERINFO uAudit ON t.AuditDoneByUserId = uAudit.USERID
+                        LEFT JOIN USERINFO uType ON t.TypingDoneByUserId = uType.USERID
+                        LEFT JOIN USERINFO uProof ON t.ProofingDoneByUserId = uProof.USERID
                         WHERE t.OrderNo IN ({ordersStr})";
                     var results = db.Database.SqlQuery<TitleOrderReportDto>(sql).ToList();
                     foreach (var r in results)
@@ -2024,6 +2048,26 @@ namespace Prelims.Controllers
                 if (Audit.DateCreated.HasValue)
                 {
                     productionViewModel.RecievedDateTime = FormatReportDateTime(Audit.DateCreated);
+                }
+
+                // --- Prelims Tracker Tasks ---
+                if (titleOrder != null)
+                {
+                    productionViewModel.PrelimsSearchingDoneBy = titleOrder.SearchingDoneBy ?? "";
+                    productionViewModel.PrelimsExaminingDoneBy = titleOrder.ExaminingDoneBy ?? "";
+                    productionViewModel.PrelimsStarterCodeDoneBy = titleOrder.StarterCodeDoneBy ?? "";
+                    productionViewModel.PrelimsAuditDoneBy = titleOrder.AuditDoneBy ?? "";
+                    productionViewModel.PrelimsTypingDoneBy = titleOrder.TypingDoneBy ?? "";
+                    productionViewModel.PrelimsProofingDoneBy = titleOrder.ProofingDoneBy ?? "";
+                }
+                else
+                {
+                    productionViewModel.PrelimsSearchingDoneBy = "";
+                    productionViewModel.PrelimsExaminingDoneBy = "";
+                    productionViewModel.PrelimsStarterCodeDoneBy = "";
+                    productionViewModel.PrelimsAuditDoneBy = "";
+                    productionViewModel.PrelimsTypingDoneBy = "";
+                    productionViewModel.PrelimsProofingDoneBy = "";
                 }
 
                 // --- Taxes Task (TaskId = 6) ---
@@ -3401,6 +3445,28 @@ namespace Prelims.Controllers
                         recipientEmails.Add(user.EMAIL.Trim());
                     }
                 }
+                else
+                {
+                    TaskEmployeeDto matchedTaskEmp = null;
+                    bool resolvedFromCategory = !string.IsNullOrWhiteSpace(err.SelectedCategoryName)
+                        && titleTaskEmployees.TryGetValue(err.SelectedCategoryName.Trim(), out matchedTaskEmp)
+                        && matchedTaskEmp != null
+                        && IsValidEmail(matchedTaskEmp.Email);
+
+                    if (resolvedFromCategory)
+                    {
+                        recipientEmails.Add(matchedTaskEmp.Email.Trim());
+                    }
+                    else if (!string.IsNullOrWhiteSpace(err.ErrorDoneBy))
+                    {
+                        string lookupName = err.ErrorDoneBy.Trim();
+                        var user = db.USERINFOes.FirstOrDefault(u => u.USERNAME == lookupName || u.FULLNAME == lookupName);
+                        if (user != null && !string.IsNullOrWhiteSpace(user.EMAIL) && IsValidEmail(user.EMAIL))
+                        {
+                            recipientEmails.Add(user.EMAIL.Trim());
+                        }
+                    }
+                }
             }
 
             // Also add all employee(s) involved in the order from TitleOrders
@@ -3550,13 +3616,16 @@ namespace Prelims.Controllers
 
             if (!titleOrderId.HasValue) return result;
 
-            if (!titleOrderId.HasValue) return result;
-
             var data = db.Database.SqlQuery<TitleOrderRawDto>(@"
                 SELECT TOP 1
                     t.SearchingDoneBy, t.SearchingDoneByUserId, ISNULL(NULLIF(uSearch.FULLNAME, ''), t.SearchingDoneBy) AS SearchingFullName, uSearch.EMAIL AS SearchingEmail, uSearch.LOCATION AS SearchingLocation,
                     t.ExaminingDoneBy, t.ExaminingDoneByUserId, ISNULL(NULLIF(uExam.FULLNAME, ''), t.ExaminingDoneBy) AS ExaminingFullName, uExam.EMAIL AS ExaminingEmail, uExam.LOCATION AS ExaminingLocation,
                     t.StarterCodeDoneBy, t.StarterCodeDoneByUserId, ISNULL(NULLIF(uStart.FULLNAME, ''), t.StarterCodeDoneBy) AS StarterCodeFullName, uStart.EMAIL AS StarterCodeEmail, uStart.LOCATION AS StarterCodeLocation,
+                    COALESCE(NULLIF(t.AuditDoneBy, ''), uAudit.USERNAME, uAuditByName.USERNAME) AS AuditDoneBy,
+                    COALESCE(t.AuditDoneByUserId, uAudit.USERID, uAuditByName.USERID) AS AuditDoneByUserId,
+                    COALESCE(NULLIF(uAudit.FULLNAME, ''), NULLIF(uAuditByName.FULLNAME, ''), NULLIF(t.AuditDoneBy, ''), uAudit.USERNAME, uAuditByName.USERNAME) AS AuditFullName,
+                    COALESCE(NULLIF(uAudit.EMAIL, ''), uAuditByName.EMAIL) AS AuditEmail,
+                    COALESCE(NULLIF(uAudit.LOCATION, ''), uAuditByName.LOCATION) AS AuditLocation,
                     t.TypingDoneBy, t.TypingDoneByUserId, ISNULL(NULLIF(uType.FULLNAME, ''), t.TypingDoneBy) AS TypingFullName, uType.EMAIL AS TypingEmail, uType.LOCATION AS TypingLocation,
                     t.ProofingDoneBy, t.ProofingDoneByUserId, ISNULL(NULLIF(uProof.FULLNAME, ''), t.ProofingDoneBy) AS ProofingFullName, uProof.EMAIL AS ProofingEmail, uProof.LOCATION AS ProofingLocation,
                     t.QCDoneBy, t.QCDoneByUserId, ISNULL(NULLIF(uQC.FULLNAME, ''), t.QCDoneBy) AS QCFullName, uQC.EMAIL AS QCEmail, uQC.LOCATION AS QCLocation
@@ -3564,6 +3633,18 @@ namespace Prelims.Controllers
                 LEFT JOIN USERINFO uSearch ON t.SearchingDoneByUserId = uSearch.USERID
                 LEFT JOIN USERINFO uExam ON t.ExaminingDoneByUserId = uExam.USERID
                 LEFT JOIN USERINFO uStart ON t.StarterCodeDoneByUserId = uStart.USERID
+                OUTER APPLY (
+                    SELECT TOP 1 te.UserId
+                    FROM TitleOrderTimeEntries te
+                    WHERE te.TitleOrderId = t.Id AND te.TitleOrderTaskId = 3 AND te.EndTime IS NOT NULL
+                    ORDER BY te.EndTime DESC
+                ) teAudit
+                LEFT JOIN USERINFO uAudit ON uAudit.USERID = COALESCE(t.AuditDoneByUserId, teAudit.UserId)
+                OUTER APPLY (
+                    SELECT TOP 1 ua.USERID, ua.USERNAME, ua.FULLNAME, ua.EMAIL, ua.LOCATION
+                    FROM USERINFO ua
+                    WHERE t.AuditDoneBy IS NOT NULL AND (ua.USERNAME = t.AuditDoneBy OR ua.FULLNAME = t.AuditDoneBy)
+                ) uAuditByName
                 LEFT JOIN USERINFO uType ON t.TypingDoneByUserId = uType.USERID
                 LEFT JOIN USERINFO uProof ON t.ProofingDoneByUserId = uProof.USERID
                 LEFT JOIN USERINFO uQC ON t.QCDoneByUserId = uQC.USERID
@@ -3620,6 +3701,17 @@ namespace Prelims.Controllers
                     Location = data.StarterCodeLocation
                 };
                 result["Starter Code"] = starter;
+
+                var auditor = new TaskEmployeeDto
+                {
+                    Name = !string.IsNullOrWhiteSpace(data.AuditFullName) ? data.AuditFullName : data.AuditDoneBy,
+                    UserId = data.AuditDoneByUserId,
+                    Email = data.AuditEmail,
+                    Location = data.AuditLocation
+                };
+                result["Audit"] = auditor;
+                result["Auditor"] = auditor;
+                result["Prelims Audit"] = auditor;
 
                 var qc = new TaskEmployeeDto
                 {
@@ -4338,6 +4430,12 @@ namespace Prelims.Controllers
         public string OrderNo { get; set; }
         public int? TitleOrderProductSubTypeId { get; set; }
         public string SubTypeName { get; set; }
+        public string SearchingDoneBy { get; set; }
+        public string ExaminingDoneBy { get; set; }
+        public string StarterCodeDoneBy { get; set; }
+        public string AuditDoneBy { get; set; }
+        public string TypingDoneBy { get; set; }
+        public string ProofingDoneBy { get; set; }
         public int? MoreThanCodeValue { get; set; }
     }
 
@@ -4368,6 +4466,12 @@ namespace Prelims.Controllers
         public string StarterCodeFullName { get; set; }
         public string StarterCodeEmail { get; set; }
         public string StarterCodeLocation { get; set; }
+
+        public string AuditDoneBy { get; set; }
+        public int? AuditDoneByUserId { get; set; }
+        public string AuditFullName { get; set; }
+        public string AuditEmail { get; set; }
+        public string AuditLocation { get; set; }
 
         public string TypingDoneBy { get; set; }
         public int? TypingDoneByUserId { get; set; }
