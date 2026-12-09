@@ -1063,59 +1063,32 @@ namespace Prelims.Controllers
                     SaveAuditFiles(Audit.Id, this.Request.Files);
 
                     // Sync corresponding TitleOrder after Audit Proofing completion:
-                    // - If any Audit errors were marked, move to Hold Queue with "Internal Audit Review - Pending"
-                    // - Otherwise move to Delivery Queue (TaskId = 6, StatusId = 1)
+                    // Move directly to Delivery Queue (TaskId = 6, StatusId = 1)
                     try
                     {
                         var auditComments = string.IsNullOrEmpty(AuditProductionModel.Updates) ? "--" : AuditProductionModel.Updates;
-                        bool hasAuditErrors = HasAnyErrorsOnAudit(Audit.Id, AuditProductionModel);
                         int? resolvedTitleOrderId = ResolveTitleOrderIdForAudit(Audit, AuditProductionModel.TitleOrderId);
 
                         if (resolvedTitleOrderId.HasValue && resolvedTitleOrderId.Value > 0)
                         {
-                            if (hasAuditErrors)
-                            {
-                                db.Database.ExecuteSqlCommand(
-                                    @"UPDATE TitleOrders
-                                      SET StatusId = 3, UserAssigned = NULL,
-                                          AuditStartTime = ISNULL(AuditStartTime, @p1),
-                                          AuditEndTime = ISNULL(AuditEndTime, @p2),
-                                          AuditDoneBy = ISNULL(AuditDoneBy, @p3),
-                                          AuditDoneByUserId = ISNULL(AuditDoneByUserId, @p4),
-                                          AuditComments = CASE WHEN AuditComments IS NULL OR AuditComments = '' THEN @p5 ELSE AuditComments + ' | ' + @p5 END,
-                                          DateModified = @p6
-                                      WHERE Id = @p0",
-                                    resolvedTitleOrderId.Value,
-                                    timeEntry.StartTime,
-                                    (object)(timeEntry.EndTime ?? DateTime.Now),
-                                    userInfo.USERNAME,
-                                    userInfo.USERID,
-                                    auditComments,
-                                    DateTime.Now
-                                );
-                                MoveTitleOrderToHoldForAuditErrors(resolvedTitleOrderId.Value, userInfo.USERID, DateTime.Now);
-                            }
-                            else
-                            {
-                                db.Database.ExecuteSqlCommand(
-                                    @"UPDATE TitleOrders 
-                                      SET TaskId = 6, StatusId = 1, UserAssigned = NULL,
-                                          AuditStartTime = ISNULL(AuditStartTime, @p1),
-                                          AuditEndTime = ISNULL(AuditEndTime, @p2),
-                                          AuditDoneBy = ISNULL(AuditDoneBy, @p3),
-                                          AuditDoneByUserId = ISNULL(AuditDoneByUserId, @p4),
-                                          AuditComments = CASE WHEN AuditComments IS NULL OR AuditComments = '' THEN @p5 ELSE AuditComments + ' | ' + @p5 END,
-                                          DateModified = @p6
-                                      WHERE Id = @p0",
-                                    resolvedTitleOrderId.Value,
-                                    timeEntry.StartTime,
-                                    (object)(timeEntry.EndTime ?? DateTime.Now),
-                                    userInfo.USERNAME,
-                                    userInfo.USERID,
-                                    auditComments,
-                                    DateTime.Now
-                                );
-                            }
+                            db.Database.ExecuteSqlCommand(
+                                @"UPDATE TitleOrders 
+                                  SET TaskId = 6, StatusId = 1, UserAssigned = NULL,
+                                      AuditStartTime = ISNULL(AuditStartTime, @p1),
+                                      AuditEndTime = ISNULL(AuditEndTime, @p2),
+                                      AuditDoneBy = ISNULL(AuditDoneBy, @p3),
+                                      AuditDoneByUserId = ISNULL(AuditDoneByUserId, @p4),
+                                      AuditComments = CASE WHEN AuditComments IS NULL OR AuditComments = '' THEN @p5 ELSE AuditComments + ' | ' + @p5 END,
+                                      DateModified = @p6
+                                  WHERE Id = @p0",
+                                resolvedTitleOrderId.Value,
+                                timeEntry.StartTime,
+                                (object)(timeEntry.EndTime ?? DateTime.Now),
+                                userInfo.USERNAME,
+                                userInfo.USERID,
+                                auditComments,
+                                DateTime.Now
+                            );
                         }
                     }
                     catch (Exception)
