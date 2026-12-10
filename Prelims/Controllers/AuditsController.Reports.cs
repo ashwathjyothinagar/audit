@@ -1012,6 +1012,22 @@ namespace Prelims.Controllers
         #endregion
 
         #region Login Logout (Attendance Report)
+        private static DateTime ConvertPacificToIst(DateTime pstDateTime, TimeZoneInfo pacificZone, TimeZoneInfo indianZone)
+        {
+            var unspecified = DateTime.SpecifyKind(pstDateTime, DateTimeKind.Unspecified);
+            if (pacificZone.IsInvalidTime(unspecified))
+            {
+                unspecified = unspecified.AddHours(1);
+            }
+            return TimeZoneInfo.ConvertTime(unspecified, pacificZone, indianZone);
+        }
+
+        private static DateTime ConvertIstToPacific(DateTime istDateTime, TimeZoneInfo pacificZone, TimeZoneInfo indianZone)
+        {
+            var unspecified = DateTime.SpecifyKind(istDateTime, DateTimeKind.Unspecified);
+            return TimeZoneInfo.ConvertTime(unspecified, indianZone, pacificZone);
+        }
+
         public ActionResult AttendanceReport(
             DateTime? startDateTime,
             DateTime? endDateTime,
@@ -1139,14 +1155,44 @@ namespace Prelims.Controllers
                         var shift = sa.Shift;
                         if (shift == null) continue;
 
-                        DateTime shiftStart = day.Add(shift.StartTime);
+                        bool isOffShift = hasDbShift && string.Equals(shift.ShiftName, "Off", StringComparison.OrdinalIgnoreCase);
                         TimeSpan shiftDuration = shift.EndTime - shift.StartTime;
                         if (shiftDuration <= TimeSpan.Zero)
                             shiftDuration += TimeSpan.FromDays(1);
-                        DateTime shiftEnd = shiftStart.Add(shiftDuration);
 
-                        DateTime windowStart = shiftStart.AddHours(-4);
-                        DateTime windowEnd = shiftEnd.AddHours(4);
+                        DateTime windowStart;
+                        DateTime windowEnd;
+                        string shiftTimingStr;
+
+                        if (isOffShift)
+                        {
+                            windowStart = ConvertIstToPacific(day, pacificZone, indianZone);
+                            windowEnd = ConvertIstToPacific(day.AddDays(1), pacificZone, indianZone);
+                            shiftTimingStr = "";
+                        }
+                        else if (hasDbShift)
+                        {
+                            // DB Shifts.StartTime / EndTime are stored in server Pacific Time
+                            DateTime shiftStart = day.Add(shift.StartTime);
+                            DateTime shiftEnd = shiftStart.Add(shiftDuration);
+                            windowStart = shiftStart.AddHours(-4);
+                            windowEnd = shiftEnd.AddHours(4);
+
+                            var shiftStartIst = ConvertPacificToIst(shiftStart, pacificZone, indianZone);
+                            var shiftEndIst = ConvertPacificToIst(shiftEnd, pacificZone, indianZone);
+                            shiftTimingStr = $"{shiftStartIst:hh:mm tt} - {shiftEndIst:hh:mm tt}";
+                        }
+                        else
+                        {
+                            // Fallback General shift (09:00 - 18:00) is defined in IST; convert to server Pacific Time for matching entries
+                            DateTime shiftStartIst = day.Add(shift.StartTime);
+                            DateTime shiftEndIst = shiftStartIst.Add(shiftDuration);
+                            DateTime shiftStartPst = ConvertIstToPacific(shiftStartIst, pacificZone, indianZone);
+                            DateTime shiftEndPst = ConvertIstToPacific(shiftEndIst, pacificZone, indianZone);
+                            windowStart = shiftStartPst.AddHours(-4);
+                            windowEnd = shiftEndPst.AddHours(4);
+                            shiftTimingStr = $"{shiftStartIst:hh:mm tt} - {shiftEndIst:hh:mm tt}";
+                        }
 
                         var relevantLogins = userTimeEntries
                             .Where(x => x.UserId == user.USERID
@@ -1174,7 +1220,7 @@ namespace Prelims.Controllers
                         if (relevantLogins.Any())
                         {
                             var firstLogin = relevantLogins.First();
-                            var firstLoginIst = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(firstLogin.StartTime, DateTimeKind.Unspecified), pacificZone, indianZone);
+                            var firstLoginIst = ConvertPacificToIst(firstLogin.StartTime, pacificZone, indianZone);
                             loginTimeStr = firstLoginIst.ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
 
                             var lastLoginWithEnd = relevantLogins
@@ -1184,7 +1230,7 @@ namespace Prelims.Controllers
 
                             if (lastLoginWithEnd != null && lastLoginWithEnd.EndTime.HasValue)
                             {
-                                var lastLogoutIst = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(lastLoginWithEnd.EndTime.Value, DateTimeKind.Unspecified), pacificZone, indianZone);
+                                var lastLogoutIst = ConvertPacificToIst(lastLoginWithEnd.EndTime.Value, pacificZone, indianZone);
                                 logoutTimeStr = lastLogoutIst.ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
                             }
                             else
@@ -1196,7 +1242,7 @@ namespace Prelims.Controllers
                         string orderStartTimeStr = "-";
                         if (relevantOrders.Any())
                         {
-                            var orderStartIst = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(relevantOrders.First().StartTime, DateTimeKind.Unspecified), pacificZone, indianZone);
+                            var orderStartIst = ConvertPacificToIst(relevantOrders.First().StartTime, pacificZone, indianZone);
                             orderStartTimeStr = orderStartIst.ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
                         }
 
@@ -1214,18 +1260,6 @@ namespace Prelims.Controllers
                         {
                             var mgr = db.USERINFOes.Find(user.ReportingManagerId.Value);
                             mgrName = mgr != null ? (mgr.FULLNAME ?? mgr.USERNAME) : "";
-                        }
-
-                        string shiftTimingStr;
-                        if (hasDbShift)
-                        {
-                            var shiftStartIst = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(shiftStart, DateTimeKind.Unspecified), pacificZone, indianZone);
-                            var shiftEndIst = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(shiftEnd, DateTimeKind.Unspecified), pacificZone, indianZone);
-                            shiftTimingStr = $"{shiftStartIst:hh:mm tt} - {shiftEndIst:hh:mm tt}";
-                        }
-                        else
-                        {
-                            shiftTimingStr = $"{DateTime.Today.Add(shift.StartTime):hh:mm tt} - {DateTime.Today.Add(shift.EndTime):hh:mm tt}";
                         }
 
                         result.Add(new AttendanceReportViewModel
@@ -1322,9 +1356,13 @@ namespace Prelims.Controllers
                 }
                 catch { }
 
+                var pacificZone = TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time");
+                var indianZone = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
                 DateTime fetchStart = dtStart.AddDays(-1);
                 DateTime fetchEnd = dtEnd.AddDays(2);
                 DateTime dtEndExclusive = dtEnd.AddDays(1);
+                DateTime prodStartPst = ConvertIstToPacific(dtStart, pacificZone, indianZone);
+                DateTime prodEndPst = ConvertIstToPacific(dtEndExclusive, pacificZone, indianZone);
 
                 var userTimeEntries = db.UserTimeEntries.AsNoTracking()
                     .Where(x => userIds.Contains(x.UserId)
@@ -1423,7 +1461,7 @@ namespace Prelims.Controllers
                     {
                         var userOrders = orderTimeEntries
                             .Where(x => x.UserId == user.USERID && x.EndTime.HasValue
-                                     && x.StartTime >= dtStart && x.StartTime < dtEndExclusive)
+                                     && x.StartTime >= prodStartPst && x.StartTime < prodEndPst)
                             .ToList();
 
                         decimal totalTimeUsed = 0;
