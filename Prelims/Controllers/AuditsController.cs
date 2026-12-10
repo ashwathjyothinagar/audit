@@ -35,47 +35,6 @@ namespace Prelims.Controllers
         private const string regionCode = "Audits";
         private const string InternalAuditReviewPendingComment = "Internal Audit Review - Pending";
 
-        private bool HasMarkedErrorsInJson(string orderErrorJson)
-        {
-            if (string.IsNullOrWhiteSpace(orderErrorJson))
-                return false;
-
-            try
-            {
-                var errorsList = JsonConvert.DeserializeObject<List<AuditError>>(orderErrorJson);
-                if (errorsList == null || errorsList.Count == 0)
-                    return false;
-
-                return errorsList.Any(e =>
-                    (e.SelectedCategory > 0 && e.SelectedType != null && e.SelectedType.Count > 0)
-                    || !string.IsNullOrWhiteSpace(e.Comments));
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private bool HasAnyErrorsOnAudit(int auditId, AuditProductionModel currentSubmission = null)
-        {
-            var existingRows = db.AuditErrorJsons
-                .Where(x => x.AuditId == auditId && x.OrderErrorJson != null && x.OrderErrorJson != "" && x.OrderErrorJson != "[]")
-                .Select(x => x.OrderErrorJson)
-                .ToList();
-
-            if (existingRows.Any(HasMarkedErrorsInJson))
-                return true;
-
-            if (currentSubmission != null
-                && string.Equals(currentSubmission.AnyOrderErrors, "YES", StringComparison.OrdinalIgnoreCase)
-                && HasMarkedErrorsInJson(currentSubmission.OrderErrorJson))
-            {
-                return true;
-            }
-
-            return false;
-        }
-
         private int? ResolveTitleOrderIdForAudit(Audit audit, int? modelTitleOrderId = null)
         {
             if (modelTitleOrderId.HasValue && modelTitleOrderId.Value > 0)
@@ -88,43 +47,6 @@ namespace Prelims.Controllers
                 return db.Database.SqlQuery<int?>("SELECT TOP 1 Id FROM TitleOrders WHERE OrderNo = @p0", audit.OrderNo).FirstOrDefault();
 
             return null;
-        }
-
-        private void MoveTitleOrderToHoldForAuditErrors(int titleOrderId, int holdByUserId, DateTime holdDateTime)
-        {
-            db.Database.ExecuteSqlCommand(
-                @"UPDATE TitleOrders
-                  SET StatusId = 3,
-                      UserAssigned = NULL,
-                      DateModified = @p1
-                  WHERE Id = @p0
-                    AND StatusId NOT IN (4, 5)",
-                titleOrderId,
-                DateTime.Now
-            );
-
-            db.Database.ExecuteSqlCommand(
-                @"UPDATE TitleOrderTimeEntries
-                  SET IsInprogress = 0,
-                      EndTime = ISNULL(EndTime, @p1)
-                  WHERE TitleOrderId = @p0 AND IsInprogress = 1",
-                titleOrderId,
-                holdDateTime
-            );
-
-            db.Database.ExecuteSqlCommand(
-                @"IF NOT EXISTS (SELECT 1 FROM TitleOrderHolds WHERE TitleOrderId = @p0 AND HoldRelivedDateTime IS NULL AND Comment = @p3)
-                  BEGIN
-                      INSERT INTO TitleOrderHolds (TitleOrderId, TitleOrderTaskId, HoldBy, HoldDateTime, Comment)
-                      SELECT @p0, TaskId, @p1, @p2, @p3
-                      FROM TitleOrders
-                      WHERE Id = @p0
-                  END",
-                titleOrderId,
-                holdByUserId,
-                holdDateTime,
-                InternalAuditReviewPendingComment
-            );
         }
         private const string AuditUiFilter = "UIFilter";
         // GET: Audits
@@ -552,31 +474,6 @@ namespace Prelims.Controllers
                 }
 
                 db.SaveChanges();
-
-                // If errors were marked on a completed audit order, move corresponding TitleOrder to Hold Queue
-                try
-                {
-                    if (audit.StatusId == 4 && HasAnyErrorsOnAudit(audit.Id))
-                    {
-                        int? targetTitleOrderId = ResolveTitleOrderIdForAudit(audit);
-                        if (targetTitleOrderId.HasValue && targetTitleOrderId.Value > 0)
-                        {
-                            int? currentTitleStatus = db.Database.SqlQuery<int?>(
-                                "SELECT TOP 1 StatusId FROM TitleOrders WHERE Id = @p0",
-                                targetTitleOrderId.Value
-                            ).FirstOrDefault();
-
-                            if (currentTitleStatus.HasValue && (currentTitleStatus.Value == 1 || currentTitleStatus.Value == 2))
-                            {
-                                MoveTitleOrderToHoldForAuditErrors(targetTitleOrderId.Value, userInfo.USERID, DateTime.Now);
-                            }
-                        }
-                    }
-                }
-                catch
-                {
-                    // Do not fail error saving if TitleOrders sync is unavailable
-                }
             }
 
             return Json(new { success = true, message = "Errors updated successfully!" });
@@ -1071,6 +968,7 @@ namespace Prelims.Controllers
 
                         if (resolvedTitleOrderId.HasValue && resolvedTitleOrderId.Value > 0)
                         {
+                            var completionTime = DateTime.Now;
                             db.Database.ExecuteSqlCommand(
                                 @"UPDATE TitleOrders 
                                   SET TaskId = 6, StatusId = 1, UserAssigned = NULL,
@@ -1083,11 +981,26 @@ namespace Prelims.Controllers
                                   WHERE Id = @p0",
                                 resolvedTitleOrderId.Value,
                                 timeEntry.StartTime,
-                                (object)(timeEntry.EndTime ?? DateTime.Now),
+                                (object)(timeEntry.EndTime ?? completionTime),
                                 userInfo.USERNAME,
                                 userInfo.USERID,
                                 auditComments,
-                                DateTime.Now
+                                completionTime
+                            );
+
+                            db.Database.ExecuteSqlCommand(
+                                @"UPDATE TitleOrderHolds
+                                  SET HoldRelievedBy = @p1,
+                                      HoldRelivedDateTime = @p2,
+                                      UnholdComments = ISNULL(NULLIF(UnholdComments, ''), @p4)
+                                  WHERE TitleOrderId = @p0
+                                    AND HoldRelivedDateTime IS NULL
+                                    AND Comment = @p3",
+                                resolvedTitleOrderId.Value,
+                                userInfo.USERID,
+                                completionTime,
+                                InternalAuditReviewPendingComment,
+                                "Audit Proofing completed - moved to Delivery Queue"
                             );
                         }
                     }
