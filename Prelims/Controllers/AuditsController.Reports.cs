@@ -1100,6 +1100,8 @@ namespace Prelims.Controllers
                 .ToList();
 
             var result = new List<AttendanceReportViewModel>();
+            var pacificZone = TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time");
+            var indianZone = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
 
             for (DateTime curDate = start; curDate <= end; curDate = curDate.AddDays(1))
             {
@@ -1111,8 +1113,9 @@ namespace Prelims.Controllers
                         .Where(sa => sa.UserId == user.USERID && sa.ShiftDate.Date == day)
                         .ToList();
 
+                    bool hasDbShift = userShifts.Any();
                     var shiftsToProcess = new List<ShiftAssignment>();
-                    if (userShifts.Any())
+                    if (hasDbShift)
                     {
                         shiftsToProcess = userShifts;
                     }
@@ -1171,7 +1174,8 @@ namespace Prelims.Controllers
                         if (relevantLogins.Any())
                         {
                             var firstLogin = relevantLogins.First();
-                            loginTimeStr = firstLogin.StartTime.ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
+                            var firstLoginIst = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(firstLogin.StartTime, DateTimeKind.Unspecified), pacificZone, indianZone);
+                            loginTimeStr = firstLoginIst.ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
 
                             var lastLoginWithEnd = relevantLogins
                                 .Where(x => x.EndTime.HasValue)
@@ -1180,7 +1184,8 @@ namespace Prelims.Controllers
 
                             if (lastLoginWithEnd != null && lastLoginWithEnd.EndTime.HasValue)
                             {
-                                logoutTimeStr = lastLoginWithEnd.EndTime.Value.ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
+                                var lastLogoutIst = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(lastLoginWithEnd.EndTime.Value, DateTimeKind.Unspecified), pacificZone, indianZone);
+                                logoutTimeStr = lastLogoutIst.ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
                             }
                             else
                             {
@@ -1191,7 +1196,8 @@ namespace Prelims.Controllers
                         string orderStartTimeStr = "-";
                         if (relevantOrders.Any())
                         {
-                            orderStartTimeStr = relevantOrders.First().StartTime.ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
+                            var orderStartIst = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(relevantOrders.First().StartTime, DateTimeKind.Unspecified), pacificZone, indianZone);
+                            orderStartTimeStr = orderStartIst.ToString("hh:mm:ss tt", CultureInfo.InvariantCulture);
                         }
 
                         int totalBreakMinutes = 0;
@@ -1210,6 +1216,18 @@ namespace Prelims.Controllers
                             mgrName = mgr != null ? (mgr.FULLNAME ?? mgr.USERNAME) : "";
                         }
 
+                        string shiftTimingStr;
+                        if (hasDbShift)
+                        {
+                            var shiftStartIst = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(shiftStart, DateTimeKind.Unspecified), pacificZone, indianZone);
+                            var shiftEndIst = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(shiftEnd, DateTimeKind.Unspecified), pacificZone, indianZone);
+                            shiftTimingStr = $"{shiftStartIst:hh:mm tt} - {shiftEndIst:hh:mm tt}";
+                        }
+                        else
+                        {
+                            shiftTimingStr = $"{DateTime.Today.Add(shift.StartTime):hh:mm tt} - {DateTime.Today.Add(shift.EndTime):hh:mm tt}";
+                        }
+
                         result.Add(new AttendanceReportViewModel
                         {
                             UserId = user.USERID,
@@ -1218,7 +1236,7 @@ namespace Prelims.Controllers
                             ProjectManager = mgrName,
                             Date = day.ToString("MM/dd/yyyy"),
                             Shift = shift.ShiftName,
-                            ShiftTiming = $"{DateTime.Today.Add(shift.StartTime):hh:mm tt} - {DateTime.Today.Add(shift.EndTime):hh:mm tt}",
+                            ShiftTiming = shiftTimingStr,
                             LoginTime = loginTimeStr,
                             OrderStartTime = orderStartTimeStr,
                             TotalBreakDuration = breakDurationStr,
@@ -1278,12 +1296,8 @@ namespace Prelims.Controllers
                 if (!startDateTime.HasValue || !endDateTime.HasValue)
                     return Json(new { success = false, message = "Date range is required." }, JsonRequestBehavior.AllowGet);
 
-                var istZone = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
-                DateTime startIst = TimeZoneInfo.ConvertTime(startDateTime.Value, istZone);
-                DateTime endIst = TimeZoneInfo.ConvertTime(endDateTime.Value, istZone);
-
-                DateTime dtStart = startIst.Date;
-                DateTime dtEnd = endIst.Date;
+                DateTime dtStart = startDateTime.Value.Date;
+                DateTime dtEnd = endDateTime.Value.Date;
 
                 var usersQuery = GetAuditUsersQuery();
 
@@ -1308,19 +1322,21 @@ namespace Prelims.Controllers
                 }
                 catch { }
 
+                DateTime fetchStart = dtStart.AddDays(-1);
+                DateTime fetchEnd = dtEnd.AddDays(2);
                 DateTime dtEndExclusive = dtEnd.AddDays(1);
 
                 var userTimeEntries = db.UserTimeEntries.AsNoTracking()
                     .Where(x => userIds.Contains(x.UserId)
-                             && x.StartTime >= dtStart
-                             && x.StartTime < dtEndExclusive)
+                             && x.StartTime >= fetchStart
+                             && x.StartTime < fetchEnd)
                     .ToList();
 
                 var orderTimeEntries = db.AuditTimeEntries.AsNoTracking()
                     .Include(x => x.AuditTask)
                     .Where(x => userIds.Contains(x.UserId)
-                             && x.StartTime >= dtStart
-                             && x.StartTime < dtEndExclusive)
+                             && x.StartTime >= fetchStart
+                             && x.StartTime < fetchEnd)
                     .ToList();
 
                 var jsonPath = Server.MapPath("~/App_Data/ProductionMetrics.json");
@@ -1359,8 +1375,7 @@ namespace Prelims.Controllers
                     {
                         if (sa.ShiftDate.DayOfWeek == DayOfWeek.Saturday || sa.ShiftDate.DayOfWeek == DayOfWeek.Sunday) continue;
 
-                        DateTime shiftDateIst = TimeZoneInfo.ConvertTime(sa.ShiftDate, istZone);
-                        DateTime shiftDate = shiftDateIst.Date;
+                        DateTime shiftDate = sa.ShiftDate.Date;
                         string dateLabel = shiftDate.ToString("dd-MMM-yyyy") + " IST";
                         bool isNight = sa.Shift.ShiftName.IndexOf("Night", StringComparison.OrdinalIgnoreCase) >= 0;
 
@@ -1407,7 +1422,8 @@ namespace Prelims.Controllers
                     if (row.TotalWorkingDays > 0)
                     {
                         var userOrders = orderTimeEntries
-                            .Where(x => x.UserId == user.USERID && x.EndTime.HasValue)
+                            .Where(x => x.UserId == user.USERID && x.EndTime.HasValue
+                                     && x.StartTime >= dtStart && x.StartTime < dtEndExclusive)
                             .ToList();
 
                         decimal totalTimeUsed = 0;
