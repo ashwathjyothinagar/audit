@@ -151,6 +151,7 @@ namespace Prelims.Models
         public string SearchPackageOneDriveLink { get; set; }
         public string WorkSheetJson { get; set; }
         public int CrnId { get; set; }
+        public string ClientInstructions { get; set; }
     }
 
     public class TitleOrderInfoDto
@@ -161,5 +162,6 @@ namespace Prelims.Models
         public DateTime? FFAssignedDate { get; set; }
         public DateTime? TOT { get; set; }
         public bool? IsRushOrder { get; set; }
+        public string ClientInstructions { get; set; }
     }
 }

@@ -822,7 +822,7 @@ namespace Prelims.Controllers
             if (titleOrderId.HasValue && titleOrderId.Value > 0)
             {
                 var titleOrderData = db.Database.SqlQuery<TitleOrderMirrorDto>(
-                    "SELECT TOP 1 Id, OrderNo, SearchPackageOneDriveLink, WorkSheetJson, CrnId FROM TitleOrders WHERE Id = @p0",
+                    "SELECT TOP 1 Id, OrderNo, SearchPackageOneDriveLink, WorkSheetJson, CrnId, ClientInstructions FROM TitleOrders WHERE Id = @p0",
                     titleOrderId.Value
                 ).FirstOrDefault();
 
@@ -830,6 +830,10 @@ namespace Prelims.Controllers
                 {
                     AuditProductionModel.SearchPackageOneDriveLink = titleOrderData.SearchPackageOneDriveLink;
                     AuditProductionModel.HasWriteupSheet = !string.IsNullOrEmpty(titleOrderData.WorkSheetJson);
+                    if (!string.IsNullOrWhiteSpace(titleOrderData.ClientInstructions))
+                    {
+                        Audit.ClientInstructions = titleOrderData.ClientInstructions;
+                    }
                 }
             }
 
@@ -1230,7 +1234,7 @@ namespace Prelims.Controllers
                 if (audit.TitleOrderId.HasValue && audit.TitleOrderId.Value > 0)
                 {
                     titleOrder = db.Database.SqlQuery<TitleOrderMirrorDto>(
-                        "SELECT TOP 1 Id, OrderNo, SearchPackageOneDriveLink, WorkSheetJson, CrnId FROM TitleOrders WHERE Id = @p0",
+                        "SELECT TOP 1 Id, OrderNo, SearchPackageOneDriveLink, WorkSheetJson, CrnId, ClientInstructions FROM TitleOrders WHERE Id = @p0",
                         audit.TitleOrderId.Value
                     ).FirstOrDefault();
                 }
@@ -1238,7 +1242,7 @@ namespace Prelims.Controllers
                 if (titleOrder == null && !string.IsNullOrEmpty(audit.OrderNo))
                 {
                     titleOrder = db.Database.SqlQuery<TitleOrderMirrorDto>(
-                        "SELECT TOP 1 Id, OrderNo, SearchPackageOneDriveLink, WorkSheetJson, CrnId FROM TitleOrders WHERE OrderNo = @p0",
+                        "SELECT TOP 1 Id, OrderNo, SearchPackageOneDriveLink, WorkSheetJson, CrnId, ClientInstructions FROM TitleOrders WHERE OrderNo = @p0",
                         audit.OrderNo
                     ).FirstOrDefault();
                 }
@@ -1247,7 +1251,7 @@ namespace Prelims.Controllers
             {
                 // Fallback if auditId passed was titleOrderId
                 titleOrder = db.Database.SqlQuery<TitleOrderMirrorDto>(
-                    "SELECT TOP 1 Id, OrderNo, SearchPackageOneDriveLink, WorkSheetJson, CrnId FROM TitleOrders WHERE Id = @p0",
+                    "SELECT TOP 1 Id, OrderNo, SearchPackageOneDriveLink, WorkSheetJson, CrnId, ClientInstructions FROM TitleOrders WHERE Id = @p0",
                     auditId
                 ).FirstOrDefault();
             }
@@ -1319,6 +1323,11 @@ namespace Prelims.Controllers
                 }
 
                 ViewBag.AllCodes = string.Join(",", allExceptionCodes);
+            }
+
+            if (titleOrder != null && !string.IsNullOrWhiteSpace(titleOrder.ClientInstructions))
+            {
+                writeUp.ClientInstructions = titleOrder.ClientInstructions;
             }
 
             return View(writeUp);
@@ -1709,7 +1718,7 @@ namespace Prelims.Controllers
                 {
                     var chunk = titleOrderIds.Skip(i).Take(500).ToList();
                     string idsStr = string.Join(",", chunk);
-                    string sql = $"SELECT Id, OrderNo, MoreThanCodeValue, FFAssignedDate, TOT, IsRushOrder FROM TitleOrders WHERE Id IN ({idsStr})";
+                    string sql = $"SELECT Id, OrderNo, MoreThanCodeValue, FFAssignedDate, TOT, IsRushOrder, ClientInstructions FROM TitleOrders WHERE Id IN ({idsStr})";
                     var results = db.Database.SqlQuery<TitleOrderInfoDto>(sql).ToList();
                     foreach (var r in results)
                     {
@@ -1723,7 +1732,7 @@ namespace Prelims.Controllers
                 {
                     var chunk = remainingOrderNos.Skip(i).Take(500).Select(x => "'" + x.Replace("'", "''") + "'").ToList();
                     string ordersStr = string.Join(",", chunk);
-                    string sql = $"SELECT Id, OrderNo, MoreThanCodeValue, FFAssignedDate, TOT, IsRushOrder FROM TitleOrders WHERE OrderNo IN ({ordersStr})";
+                    string sql = $"SELECT Id, OrderNo, MoreThanCodeValue, FFAssignedDate, TOT, IsRushOrder, ClientInstructions FROM TitleOrders WHERE OrderNo IN ({ordersStr})";
                     var results = db.Database.SqlQuery<TitleOrderInfoDto>(sql).ToList();
                     foreach (var r in results)
                     {
@@ -1762,6 +1771,10 @@ namespace Prelims.Controllers
                     audit.MoreThanCodeValue = info.MoreThanCodeValue;
                     audit.FFAssignedDate = info.FFAssignedDate;
                     audit.TOT = info.TOT;
+                    if (!string.IsNullOrWhiteSpace(info.ClientInstructions))
+                    {
+                        audit.ClientInstructions = info.ClientInstructions;
+                    }
                     if (info.IsRushOrder.HasValue && info.IsRushOrder.Value)
                     {
                         if (!audit.IsRushOrder)
