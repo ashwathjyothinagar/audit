@@ -1012,6 +1012,26 @@ namespace Prelims.Controllers
         #endregion
 
         #region Login Logout (Attendance Report)
+        /// <summary>
+        /// DB Shifts.StartTime / EndTime values are anchored to PDT (UTC-7), so IST (UTC+5:30) is always +12h30m.
+        /// Using this fixed offset keeps IST shift timings constant year-round regardless of US DST.
+        /// </summary>
+        private static readonly TimeSpan ShiftDbToIstOffset = new TimeSpan(12, 30, 0);
+
+        private static DateTime GetShiftStartIst(DateTime istDate, TimeSpan shiftStartTime)
+        {
+            TimeSpan istTimeOfDay = TimeSpan.FromTicks((shiftStartTime + ShiftDbToIstOffset).Ticks % TimeSpan.TicksPerDay);
+            return DateTime.SpecifyKind(istDate.Date.Add(istTimeOfDay), DateTimeKind.Unspecified);
+        }
+
+        private static TimeSpan GetShiftDuration(Shift shift)
+        {
+            TimeSpan duration = shift.EndTime - shift.StartTime;
+            if (duration <= TimeSpan.Zero)
+                duration += TimeSpan.FromDays(1);
+            return duration;
+        }
+
         private static DateTime ConvertPacificToIst(DateTime pstDateTime, TimeZoneInfo pacificZone, TimeZoneInfo indianZone)
         {
             var unspecified = DateTime.SpecifyKind(pstDateTime, DateTimeKind.Unspecified);
@@ -1071,8 +1091,9 @@ namespace Prelims.Controllers
             var users = listUsers.ToList();
             var userIds = users.Select(u => u.USERID).ToList();
 
-            DateTime fetchStart = start.AddDays(-1);
+            DateTime fetchStart = start.AddDays(-2);
             DateTime fetchEnd = end.AddDays(2);
+            DateTime shiftEndExclusive = end.AddDays(1);
 
             var userTimeEntries = db.UserTimeEntries.AsNoTracking()
                 .Where(x => userIds.Contains(x.UserId)
@@ -1098,16 +1119,44 @@ namespace Prelims.Controllers
             catch { }
 
             var shiftAssignments = new List<ShiftAssignment>();
+            var priorShiftByUser = new Dictionary<int, Shift>();
+            Shift defaultGeneralShift = null;
             try
             {
                 shiftAssignments = db.ShiftAssignments.AsNoTracking()
                     .Include(sa => sa.Shift)
                     .Where(sa => userIds.Contains(sa.UserId)
                               && sa.ShiftDate >= start
-                              && sa.ShiftDate <= end)
+                              && sa.ShiftDate < shiftEndExclusive)
                     .ToList();
+
+                priorShiftByUser = db.ShiftAssignments.AsNoTracking()
+                    .Include(sa => sa.Shift)
+                    .Where(sa => userIds.Contains(sa.UserId)
+                              && sa.ShiftDate < start
+                              && sa.Shift != null
+                              && sa.Shift.ShiftName != "Off")
+                    .GroupBy(sa => sa.UserId)
+                    .Select(g => g.OrderByDescending(sa => sa.ShiftDate).ThenByDescending(sa => sa.Id).FirstOrDefault())
+                    .ToList()
+                    .Where(sa => sa != null && sa.Shift != null)
+                    .ToDictionary(sa => sa.UserId, sa => sa.Shift);
+
+                defaultGeneralShift = db.Shifts.AsNoTracking()
+                    .FirstOrDefault(s => s.ShiftName == "General" && s.IsActive);
             }
             catch { }
+
+            if (defaultGeneralShift == null)
+            {
+                defaultGeneralShift = new Shift
+                {
+                    ShiftName = "General",
+                    StartTime = new TimeSpan(19, 30, 0),
+                    EndTime = new TimeSpan(5, 0, 0),
+                    IsActive = true
+                };
+            }
 
             var orderTimeEntries = db.AuditTimeEntries.AsNoTracking()
                 .Where(x => userIds.Contains(x.UserId)
@@ -1126,27 +1175,37 @@ namespace Prelims.Controllers
                 foreach (var user in users)
                 {
                     var userShifts = shiftAssignments
-                        .Where(sa => sa.UserId == user.USERID && sa.ShiftDate.Date == day)
+                        .Where(sa => sa.UserId == user.USERID && sa.ShiftDate.Date == day && sa.Shift != null)
+                        .OrderByDescending(sa => !string.Equals(sa.Shift.ShiftName, "Off", StringComparison.OrdinalIgnoreCase))
+                        .ThenByDescending(sa => sa.Id)
                         .ToList();
 
-                    bool hasDbShift = userShifts.Any();
                     var shiftsToProcess = new List<ShiftAssignment>();
-                    if (hasDbShift)
+                    if (userShifts.Any())
                     {
-                        shiftsToProcess = userShifts;
+                        shiftsToProcess.Add(userShifts.First());
                     }
                     else
                     {
+                        // Fall back to the user's most recent prior non-Off assignment (in range first, then before start), else General
+                        var priorInRange = shiftAssignments
+                            .Where(sa => sa.UserId == user.USERID
+                                      && sa.ShiftDate.Date < day
+                                      && sa.Shift != null
+                                      && !string.Equals(sa.Shift.ShiftName, "Off", StringComparison.OrdinalIgnoreCase))
+                            .OrderByDescending(sa => sa.ShiftDate.Date)
+                            .ThenByDescending(sa => sa.Id)
+                            .FirstOrDefault();
+
+                        Shift fallbackShift = priorInRange != null
+                            ? priorInRange.Shift
+                            : (priorShiftByUser.ContainsKey(user.USERID) ? priorShiftByUser[user.USERID] : defaultGeneralShift);
+
                         shiftsToProcess.Add(new ShiftAssignment
                         {
                             UserId = user.USERID,
                             ShiftDate = day,
-                            Shift = new Shift
-                            {
-                                ShiftName = "General",
-                                StartTime = new TimeSpan(9, 0, 0),
-                                EndTime = new TimeSpan(18, 0, 0)
-                            }
+                            Shift = fallbackShift
                         });
                     }
 
@@ -1155,10 +1214,7 @@ namespace Prelims.Controllers
                         var shift = sa.Shift;
                         if (shift == null) continue;
 
-                        bool isOffShift = hasDbShift && string.Equals(shift.ShiftName, "Off", StringComparison.OrdinalIgnoreCase);
-                        TimeSpan shiftDuration = shift.EndTime - shift.StartTime;
-                        if (shiftDuration <= TimeSpan.Zero)
-                            shiftDuration += TimeSpan.FromDays(1);
+                        bool isOffShift = string.Equals(shift.ShiftName, "Off", StringComparison.OrdinalIgnoreCase);
 
                         DateTime windowStart;
                         DateTime windowEnd;
@@ -1170,23 +1226,11 @@ namespace Prelims.Controllers
                             windowEnd = ConvertIstToPacific(day.AddDays(1), pacificZone, indianZone);
                             shiftTimingStr = "";
                         }
-                        else if (hasDbShift)
-                        {
-                            // DB Shifts.StartTime / EndTime are stored in server Pacific Time
-                            DateTime shiftStart = day.Add(shift.StartTime);
-                            DateTime shiftEnd = shiftStart.Add(shiftDuration);
-                            windowStart = shiftStart.AddHours(-4);
-                            windowEnd = shiftEnd.AddHours(4);
-
-                            var shiftStartIst = ConvertPacificToIst(shiftStart, pacificZone, indianZone);
-                            var shiftEndIst = ConvertPacificToIst(shiftEnd, pacificZone, indianZone);
-                            shiftTimingStr = $"{shiftStartIst:hh:mm tt} - {shiftEndIst:hh:mm tt}";
-                        }
                         else
                         {
-                            // Fallback General shift (09:00 - 18:00) is defined in IST; convert to server Pacific Time for matching entries
-                            DateTime shiftStartIst = day.Add(shift.StartTime);
-                            DateTime shiftEndIst = shiftStartIst.Add(shiftDuration);
+                            // DB Shifts.StartTime / EndTime are PDT-anchored (+12:30 to IST); convert fixed IST shift window to server Pacific Time for matching entries
+                            DateTime shiftStartIst = GetShiftStartIst(day, shift.StartTime);
+                            DateTime shiftEndIst = shiftStartIst.Add(GetShiftDuration(shift));
                             DateTime shiftStartPst = ConvertIstToPacific(shiftStartIst, pacificZone, indianZone);
                             DateTime shiftEndPst = ConvertIstToPacific(shiftEndIst, pacificZone, indianZone);
                             windowStart = shiftStartPst.AddHours(-4);
@@ -1345,22 +1389,22 @@ namespace Prelims.Controllers
                 var userIds = users.Select(u => u.USERID).ToList();
 
                 var shiftAssignments = new List<ShiftAssignment>();
+                DateTime dtEndExclusive = dtEnd.AddDays(1);
                 try
                 {
                     shiftAssignments = db.ShiftAssignments.AsNoTracking()
                         .Include(sa => sa.Shift)
                         .Where(sa => userIds.Contains(sa.UserId)
                                   && sa.ShiftDate >= dtStart
-                                  && sa.ShiftDate <= dtEnd)
+                                  && sa.ShiftDate < dtEndExclusive)
                         .ToList();
                 }
                 catch { }
 
                 var pacificZone = TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time");
                 var indianZone = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
-                DateTime fetchStart = dtStart.AddDays(-1);
+                DateTime fetchStart = dtStart.AddDays(-2);
                 DateTime fetchEnd = dtEnd.AddDays(2);
-                DateTime dtEndExclusive = dtEnd.AddDays(1);
                 DateTime prodStartPst = ConvertIstToPacific(dtStart, pacificZone, indianZone);
                 DateTime prodEndPst = ConvertIstToPacific(dtEndExclusive, pacificZone, indianZone);
 
@@ -1417,10 +1461,10 @@ namespace Prelims.Controllers
                         string dateLabel = shiftDate.ToString("dd-MMM-yyyy") + " IST";
                         bool isNight = sa.Shift.ShiftName.IndexOf("Night", StringComparison.OrdinalIgnoreCase) >= 0;
 
-                        DateTime shiftStart = shiftDate.Add(sa.Shift.StartTime);
-                        TimeSpan duration = sa.Shift.EndTime - sa.Shift.StartTime;
-                        if (duration <= TimeSpan.Zero) duration += TimeSpan.FromDays(1);
-                        DateTime shiftEnd = shiftStart.Add(duration);
+                        DateTime shiftStartIst = GetShiftStartIst(shiftDate, sa.Shift.StartTime);
+                        DateTime shiftEndIst = shiftStartIst.Add(GetShiftDuration(sa.Shift));
+                        DateTime shiftStart = ConvertIstToPacific(shiftStartIst, pacificZone, indianZone);
+                        DateTime shiftEnd = ConvertIstToPacific(shiftEndIst, pacificZone, indianZone);
 
                         bool hasLogin = userTimeEntries
                             .Any(x => x.UserId == user.USERID
